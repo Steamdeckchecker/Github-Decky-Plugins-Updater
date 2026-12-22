@@ -26,7 +26,7 @@ MAX_DOWNLOAD = 250 * 1024 * 1024
 MAX_UNPACKED = 350 * 1024 * 1024
 MAX_CATALOG = 8 * 1024 * 1024
 CATALOG_URL = "https://safetzahirovic.github.io/decky-plugins-explorer/data/plugins.json"
-HEADERS = {"User-Agent": "GithubPluginUpdater/1.9.2", "Accept": "application/vnd.github+json"}
+HEADERS = {"User-Agent": "GithubPluginUpdater/1.9.3", "Accept": "application/vnd.github+json"}
 CA_FILES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem", "/etc/pki/tls/certs/ca-bundle.crt")
 SELF_REPO = "Steamdeckchecker/Github-Decky-Plugins-Updater"
 SELF_REPOS = frozenset({
@@ -206,10 +206,25 @@ def deck_home():
     configured = os.environ.get("DECKY_USER_HOME")
     if configured and Path(configured).is_absolute():
         return Path(configured)
+    user = os.environ.get("DECKY_USER")
+    if user:
+        try:
+            return Path(pwd.getpwnam(user).pw_dir)
+        except KeyError:
+            pass
     try:
         return Path(pwd.getpwnam("deck").pw_dir)
     except KeyError:
         return Path.home()
+
+def deck_user():
+    user = os.environ.get("DECKY_USER")
+    if user:
+        return user
+    try:
+        return pwd.getpwuid(deck_home().stat().st_uid).pw_name
+    except (OSError, KeyError):
+        return "deck"
 
 def download_dirs():
     home = deck_home()
@@ -371,7 +386,7 @@ class Plugin:
                     self.check_progress["result"] = last_check["result"]
         except (OSError, ValueError, TypeError) as exc:
             LOG.info("Starting with empty settings: %s", exc)
-        LOG.info("Github Plugin Updater 1.9.2 bereit; %s Repositories geladen", len(self.settings["repos"]))
+        LOG.info("Github Plugin Updater 1.9.3 bereit; %s Repositories geladen", len(self.settings["repos"]))
         try:
             self._migrate_legacy_repos()
         except (OSError, UnicodeError, ValueError):
@@ -513,7 +528,7 @@ class Plugin:
             import_path = await asyncio.wait_for(asyncio.to_thread(repos_file), timeout=3)
         except (asyncio.TimeoutError, OSError):
             import_path = None
-        return {"backend_version": "1.9.2", "repos": list(self.settings["repos"]), "installed": installed,
+        return {"backend_version": "1.9.3", "repos": list(self.settings["repos"]), "installed": installed,
                 "import_file": str(import_path) if import_path else None,
                 "pinned_versions": dict(self.settings["pinned_versions"]),
                 "update_mode": self.settings["update_mode"],
@@ -810,15 +825,34 @@ class Plugin:
             if not folder.is_dir() or folder.is_symlink():
                 continue
             try:
-                package = json.loads((folder / "package.json").read_text(encoding="utf-8"))
-                manifest = json.loads((folder / "plugin.json").read_text(encoding="utf-8"))
+                package_path = folder / "package.json"
+                manifest_path = folder / "plugin.json"
+                if (package_path.stat().st_size > 1024 * 1024
+                        or manifest_path.stat().st_size > 1024 * 1024):
+                    continue
+                package = json.loads(package_path.read_text(encoding="utf-8"))
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if not isinstance(package, dict) or not isinstance(manifest, dict):
+                    continue
                 repo = package.get("repository") or ""
                 if isinstance(repo, dict):
                     repo = repo.get("url", "")
-                result.append({"folder": folder.name, "name": manifest.get("name") or folder.name,
-                               "package": package.get("name") or "", "version": package.get("version") or "",
+                name = manifest.get("name")
+                package_name = package.get("name")
+                version = package.get("version")
+                if name is None or name == "":
+                    name = folder.name
+                if package_name is None:
+                    package_name = ""
+                if version is None:
+                    version = ""
+                if (not isinstance(name, str) or not isinstance(package_name, str)
+                        or not isinstance(version, str)):
+                    continue
+                result.append({"folder": folder.name, "name": name,
+                               "package": package_name, "version": version,
                                "repo": normalize_repo(repo)})
-            except (OSError, ValueError, TypeError):
+            except (OSError, ValueError, TypeError, UnicodeError):
                 continue
         return sorted(result, key=lambda p: p["name"].lower())
 
@@ -1039,7 +1073,7 @@ class Plugin:
             os.replace(temporary, target)
             if os.geteuid() == 0:
                 try:
-                    account = pwd.getpwnam(os.environ.get("DECKY_USER", "deck"))
+                    account = pwd.getpwnam(deck_user())
                     os.chown(target, account.pw_uid, account.pw_gid)
                 except KeyError:
                     pass
@@ -1075,9 +1109,10 @@ class Plugin:
             prefix = (next(iter(paths))[0],) if all(len(parts) > 1 and parts[0] == next(iter(paths))[0]
                                                          for parts in paths) else ()
             files = {parts[len(prefix):]: item for parts, item in paths.items()}
-            mandatory = [("plugin.json",), ("package.json",), ("main.py",), ("dist", "index.js")]
+            # Decky also supports frontend-only plugins without a Python backend.
+            mandatory = [("plugin.json",), ("package.json",), ("dist", "index.js")]
             if not all(name in files for name in mandatory):
-                raise ValueError("Release-ZIP ist kein gebautes Decky-Plugin (plugin.json, package.json, main.py oder dist/index.js fehlt).")
+                raise ValueError("Release-ZIP ist kein gebautes Decky-Plugin (plugin.json, package.json oder dist/index.js fehlt).")
             if any(files[name].file_size > 1024 * 1024 for name in mandatory[:2]):
                 raise ValueError("Plugin-Metadaten in der ZIP sind zu groß.")
             manifest = json.loads(archive.read(files[("plugin.json",)]))
@@ -1131,7 +1166,8 @@ class Plugin:
             if (is_self_repo(repo) and installed_plugin
                     and version_key(version) <= version_key(installed_plugin["version"])):
                 raise AlreadyCurrent(folder, installed_plugin["version"])
-            data_dir = homebrew / "data" / "github-plugin-updater"
+            data_dir = Path(os.environ.get("DECKY_PLUGIN_RUNTIME_DIR") or
+                            homebrew / "data" / "github-plugin-updater")
             data_dir.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(prefix="install-", dir=data_dir) as temporary:
                 staged = Path(temporary) / "plugin"
@@ -1144,7 +1180,7 @@ class Plugin:
                     os.chmod(destination, 0o755 if (item.external_attr >> 16) & 0o111 else 0o644)
                 root_plugin = "root" in manifest.get("flags", [])
                 try:
-                    account = pwd.getpwnam(os.environ.get("DECKY_USER", "deck"))
+                    account = pwd.getpwnam(deck_user())
                     owner = (0, 0) if root_plugin else (account.pw_uid, account.pw_gid)
                 except KeyError:
                     owner = (0, 0)

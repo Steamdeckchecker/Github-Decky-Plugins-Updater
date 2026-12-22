@@ -26,9 +26,9 @@
 
 ## Installation
 
-1. Download and extract the supplied `github-plugin-updater-v1.9.2.zip`.
+1. Download and extract the current installation ZIP from [Releases](https://github.com/Steamdeckchecker/Github-Decky-Plugins-Updater/releases).
 2. Copy its `github-plugin-updater` folder into `~/homebrew/plugins/`. For upgrades, replace the existing folder rather than creating another installation with a different name.
-3. Restart Decky Loader or the device. Under **Settings → Repository storage**, you should see **Backend v1.9.2**.
+3. Restart Decky Loader or the device. Under **Settings → Repository storage**, the backend version should match the installed ZIP.
 
 If Decky is missing after a restart with an older updater version, run `sudo systemctl restart plugin_loader.service` in a terminal to restore Decky Loader, then install this update.
 
@@ -66,7 +66,7 @@ The Explorer is an independent, automatically maintained GitHub index; its entri
 2. Follow the current repository, step, and progress. The percentage may pause while GitHub responds; elapsed time keeps running.
 3. View the results and any error messages in the plugin. The Steam UI briefly restarts after successful installations.
 
-A release ZIP must contain a built Decky plugin with `plugin.json`, `package.json`, `main.py`, and `dist/index.js`. Its display name may differ from the GitHub repository name. Versions, archive sizes, and archive paths are checked before installation. Old installations are stored under `~/homebrew/data/github-plugin-updater/backups/`; downloaded ZIPs go to `~/Downloads`.
+A release ZIP must contain a built Decky plugin with `plugin.json`, `package.json`, and `dist/index.js`. `main.py` is only required when the plugin has a Python backend. Its display name may differ from the GitHub repository name. Versions, archive sizes, and archive paths are checked before installation. Old installations are stored under `backups/` in Decky's runtime directory; downloaded ZIPs go to `~/Downloads`.
 
 When the GitHub API rate limit is reached, the plugin tries the public releases page. After a Python TLS handshake error, it can also retry with system `curl` while still verifying certificates. Real network failures and denied downloads can still prevent updates.
 
@@ -86,4 +86,4 @@ Self-updates require built plugin ZIPs published as release assets in that publi
 
 ## Development
 
-Run `pnpm install` and `pnpm run build` in the source directory to produce `dist/index.js`. The installable ZIP must already contain this file; Node.js is not needed on the Steam Deck.
+Run `pnpm install`, `pnpm run build`, and `python3 scripts/package_release.py` in the source directory to create the installation ZIP under `build/`. It already contains `dist/index.js`; Node.js is not needed on the Steam Deck. Pull requests run TypeScript checks, backend tests, and a ZIP build.
