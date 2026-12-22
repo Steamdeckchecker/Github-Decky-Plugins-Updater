@@ -1,3 +1,21 @@
+# Version 1.9.3 (in Vorbereitung / in preparation)
+
+## Deutsch
+
+- Frontend-Bibliotheken auf `@decky/api` 1.2.0 und `@decky/ui` 5.0.4 aktualisiert; die verwendeten Schnittstellen mit Decky Loader 4.0.0 abgeglichen.
+- Auch Decky-Plugins ohne Python-Backend können jetzt aus einer gebauten Release-ZIP installiert werden.
+- Beschädigte Metadaten anderer installierter Plugins brechen die Bestands- und Updateprüfung nicht mehr ab.
+- Deckys konfiguriertes Runtime-Verzeichnis für temporäre Installationen und Sicherungen berücksichtigt; die Ermittlung des Benutzer-Home-Verzeichnisses auf Bazzite verbessert.
+- Wiederholbare ZIP-Erstellung und automatische Prüfungen für Build, Typen und Python-Installer ergänzt.
+
+## English
+
+- Updated frontend libraries to `@decky/api` 1.2.0 and `@decky/ui` 5.0.4; compared the used APIs with Decky Loader 4.0.0.
+- Built release ZIPs for Decky plugins without a Python backend can now be installed.
+- Malformed metadata in other installed plugins no longer aborts inventory and update checks.
+- Uses Decky's configured runtime directory for installation staging and backups; improves home directory detection on Bazzite.
+- Added repeatable ZIP packaging and automated build, type, and Python installer checks.
+
 # Version 1.9.2
 
 ## Deutsch
