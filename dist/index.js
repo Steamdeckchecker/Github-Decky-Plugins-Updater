@@ -1,5 +1,51 @@
+function hosts() {
+    const local = window;
+    try {
+        const parent = window.opener;
+        if (parent?.DeckyBackend || parent?.DeckyPluginLoader)
+            return [local, parent];
+    }
+    catch { /* Unrelated origin */ }
+    return [local];
+}
+async function loaderCall(route, ...args) {
+    for (const host of hosts()) {
+        const backend = host.DeckyBackend;
+        if (backend?.call)
+            return await backend.call(route, ...args);
+        if (backend?.callable)
+            return await backend.callable(route)(...args);
+    }
+    throw new Error("Decky Loader API unavailable");
+}
+function hubLoaded() {
+    return hosts().some(host => host.DeckyPluginLoader?.hasPlugin?.("DeckyHub") === true);
+}
+const hubCall = (method, ...args) => loaderCall("loader/call_plugin_method", "DeckyHub", method, ...args);
+function transferable(items, existing) {
+    const seen = new Set(existing.map(repo => repo.toLowerCase()));
+    return items.filter(repo => {
+        const key = repo.toLowerCase();
+        if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || seen.has(key) ||
+            key === "mazillka/deckyhub-plugin" || key === "steamdeckchecker/github-decky-plugins-updater")
+            return false;
+        seen.add(key);
+        return true;
+    });
+}
+// Decky 4 exposes the registered React element on its runtime plugin list.
+// Only mount on demand. The six routes still work if the list becomes private.
+function hubPanel() {
+    for (const host of hosts()) {
+        const list = host.DeckyPluginLoader?.plugins;
+        if (Array.isArray(list))
+            return list.find(item => item.name === "DeckyHub")?.content;
+    }
+    return null;
+}
+
 const manifest = {"name":"Github Plugin Updater"};
-const API_VERSION = 2;
+const API_VERSION = 3;
 const internalAPIConnection = window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit;
 if (!internalAPIConnection) {
     throw new Error('[@decky/api]: Failed to connect to the loader as as the loader API was not initialized. This is likely a bug in Decky Loader.');
@@ -983,6 +1029,92 @@ function ReleaseBrowser({ repo, language, onClose, onStarted, onReposChanged }) 
                         SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx("div", { style: small, children: t(language, "noRelease") }) }), status?.releases.map(release => SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(DFL.Field, { label: release.tag, description: `${release.asset_name}${release.prerelease
                                 ? ` · ${t(language, "prerelease")}` : ""}`, icon: SP_JSX.jsx(FaDownload, {}), padding: "compact", childrenLayout: "below", bottomSeparator: "standard", children: [release.published_at && SP_JSX.jsx("div", { style: small, children: release.published_at.slice(0, 10) }), SP_JSX.jsxs("div", { style: { display: "flex", flexWrap: "wrap", gap: 8, marginTop: 8 }, children: [SP_JSX.jsx(CompactButton, { disabled: busy || !!status?.running, onClick: () => select(release), children: t(language, "selectedInstall") }), SP_JSX.jsx("a", { href: `https://github.com/${repo}/releases/tag/${encodeURIComponent(release.tag)}`, target: "_blank", rel: "noopener noreferrer", children: "GitHub \u2197" })] })] }) }, release.token)), !!status?.releases.length && SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs("div", { style: { display: "flex", gap: 8, alignItems: "center" }, children: [SP_JSX.jsx(CompactButton, { disabled: !!status?.running || status.page <= 1, onClick: () => void load(status.page - 1), children: t(language, "catalogPrev") }), SP_JSX.jsx("span", { style: small, children: status.page }), SP_JSX.jsx(CompactButton, { disabled: !!status?.running || !status.has_more || status.page >= 10, onClick: () => void load(status.page + 1), children: t(language, "catalogNext") })] }) })] })] });
 }
+const hubRelease = callable("hub_release");
+const hubLabels = {
+    de: ["Entdecken", "Suche", "Updates", "Installiert", "Einstellungen", "Repositories", "DeckyHub installieren", "In Decky aktivieren", "Meine Repos kopieren", "Eigene Hub-Repos anzeigen", "Hinzugefügt", "Keine neuen Repos", "Installation in Decky bestätigen", "Neu prüfen"],
+    en: ["Discover", "Search", "Updates", "Installed", "Settings", "Repositories", "Install DeckyHub", "Enable in Decky", "Copy my repos", "List custom Hub repos", "Added", "No new repos", "Confirm installation in Decky", "Check again"],
+    es: ["Descubrir", "Buscar", "Actualizaciones", "Instalados", "Ajustes", "Repositorios", "Instalar DeckyHub", "Activar en Decky", "Copiar mis repos", "Ver repos propios del Hub", "Añadidos", "Sin repos nuevos", "Confirma en Decky", "Comprobar"],
+    fr: ["Découvrir", "Recherche", "Mises à jour", "Installés", "Paramètres", "Dépôts", "Installer DeckyHub", "Activer dans Decky", "Copier mes dépôts", "Dépôts personnels du Hub", "Ajoutés", "Aucun nouveau dépôt", "Confirmer dans Decky", "Vérifier"],
+    ru: ["Каталог", "Поиск", "Обновления", "Установлено", "Настройки", "Репозитории", "Установить DeckyHub", "Включить в Decky", "Копировать мои репозитории", "Мои репозитории Hub", "Добавлено", "Нет новых репозиториев", "Подтвердите в Decky", "Проверить"]
+};
+const hubPages = ["discover", "search", "updates", "installed", "settings", "repositories"];
+class HubBoundary extends SP_REACT.Component {
+    constructor() {
+        super(...arguments);
+        this.state = { failed: false };
+    }
+    static getDerivedStateFromError() { return { failed: true }; }
+    render() { return this.state.failed ? SP_JSX.jsx("div", { children: "DeckyHub \u26A0" }) : this.props.children; }
+}
+function HubPanel({ language, installed, repos, blocked, refresh }) {
+    const labels = hubLabels[language];
+    const [working, setWorking] = SP_REACT.useState(false);
+    const [message, setMessage] = SP_REACT.useState("");
+    const [custom, setCustom] = SP_REACT.useState([]);
+    const [expanded, setExpanded] = SP_REACT.useState(false);
+    const [ready, setReady] = SP_REACT.useState(hubLoaded);
+    const found = installed.find(item => item.name === "DeckyHub");
+    SP_REACT.useEffect(() => {
+        const poll = window.setInterval(() => setReady(hubLoaded()), 2500);
+        return () => window.clearInterval(poll);
+    }, []);
+    const run = async (action) => {
+        if (working || blocked)
+            return;
+        setWorking(true);
+        setMessage("…");
+        try {
+            setMessage(await action());
+        }
+        catch (error) {
+            setMessage(String(error));
+        }
+        finally {
+            setWorking(false);
+        }
+    };
+    const button = (label, action) => SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(CompactButton, { disabled: working || blocked, onClick: () => void run(action), children: label }) }, label);
+    const navigate = async (path) => {
+        DFL.Navigation.Navigate(path);
+        DFL.Navigation.CloseSideMenus();
+        return "";
+    };
+    const timeout = t(language, "timeout");
+    return SP_JSX.jsxs(DFL.PanelSection, { title: "DeckyHub" + (found ? " · v" + found.version : ""), children: [ready ? SP_JSX.jsxs(SP_JSX.Fragment, { children: [hubPanel() && button((expanded ? "− " : "+ ") + "DeckyHub · Quick Access", async () => {
+                        setExpanded(!expanded);
+                        return "";
+                    }), expanded && SP_JSX.jsx(HubBoundary, { children: hubPanel() }), hubPages.map((page, i) => button(labels[i], () => navigate("/deckyhub/" + page))), repos.length > 0 && button(labels[8], async () => {
+                        let added = 0;
+                        const items = transferable(repos, []);
+                        for (const [i, repo] of items.entries()) {
+                            setMessage((i + 1) + "/" + items.length + " · " + repo);
+                            const result = await withTimeout(hubCall("add_custom_repo", repo), timeout);
+                            if (result.added)
+                                added++;
+                        }
+                        return labels[10] + " · " + added;
+                    }), button(labels[9], async () => {
+                        const { apps } = await withTimeout(hubCall("get_apps"), timeout);
+                        const items = transferable(apps.filter(app => app.id?.startsWith("custom-")).map(app => app.repo), repos);
+                        setCustom(items);
+                        return items.length ? "" : labels[11];
+                    }), custom.filter(repo => !repos.some(r => r.toLowerCase() === repo.toLowerCase())).map(repo => button("+ " + repo + " → Updater", async () => {
+                        const result = await withTimeout(setCatalogRepo(repo, true), timeout);
+                        if (!result.success)
+                            throw new Error(result.error);
+                        await refresh();
+                        return labels[10] + " · " + repo;
+                    }))] }) : SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx("div", { style: small, children: "mazillka/deckyhub-plugin" }) }), found ? button(labels[7], () => navigate("/decky/settings/plugins")) :
+                        button(labels[6], async () => {
+                            const release = await withTimeout(hubRelease(), timeout, 50000);
+                            if (hubLoaded()) {
+                                setReady(true);
+                                return "";
+                            }
+                            await withTimeout(loaderCall("utilities/install_plugin", release.url, "DeckyHub", release.version, release.digest, 0), timeout);
+                            return labels[12];
+                        }), button(labels[13], async () => { await refresh(); setReady(hubLoaded()); return ""; })] }), message && SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx("div", { style: small, children: message }) })] });
+}
 function Content() {
     const language = useSystemLanguage();
     const [repos, setRepos] = SP_REACT.useState([]);
@@ -1143,16 +1275,11 @@ function Content() {
             setRestarting(true);
             setStatus(t(languageRef.current, "restartSoon"));
             window.setTimeout(() => {
-                const backend = globalThis.DeckyBackend;
-                if (!backend?.callable) {
-                    reportFailure("DeckyBackend.restart_webhelper ist nicht verfügbar.");
-                    return;
-                }
                 // If the page is still alive after eight seconds, the restart did not
                 // take effect. A successful restart destroys this timer with the page.
                 const watchdog = window.setTimeout(() => reportFailure("Steam-Oberfläche wurde nicht neu gestartet."), 8000);
                 try {
-                    void backend.callable("utilities/restart_webhelper")().catch(error => {
+                    void loaderCall("utilities/restart_webhelper").catch(error => {
                         window.clearTimeout(watchdog);
                         reportFailure(error);
                     });
@@ -1356,7 +1483,7 @@ function Content() {
                                         overflowWrap: "anywhere" }, children: summary }), progress?.running && progress.repo && SP_JSX.jsx("div", { style: { fontSize: 12, overflowWrap: "anywhere",
                                         marginTop: 5 }, children: progress.repo })] }) }), SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(CompactButton, { disabled: checking || restarting || (restartPending && !restartError) || pendingUpdates.length > 0, onClick: () => void check(), children: [SP_JSX.jsx(FaDownload, {}), " ", checking ? t(language, "checking") : t(language, "check")] }) }), rows.slice(0, showAllRows ? rows.length : 4).map(row => SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: row.name, description: SP_JSX.jsx("span", { style: { color: row.state === "error" ? colors.red : undefined,
                                     overflowWrap: "anywhere" }, children: rowSubtitle(language, row) }), icon: SP_JSX.jsx(CheckIcon, { state: row.state }), padding: "compact", bottomSeparator: "standard" }) }, row.repo)), rows.length > 4 && SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(CompactButton, { onClick: () => setShowAllRows(!showAllRows), children: showAllRows ? t(language, "fewerRows") : t(language, "allRows", { count: rows.length }) }) }), !rows.length && SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx("div", { style: small, children: t(language, "noRepos") }) }), restartError && SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs("div", { style: { color: colors.red, fontSize: 12 }, children: [t(language, restartError === "restartSignalFailed" ? "restartSignalFailed" : "restartLaunchFailed"), restartErrorDetail && SP_JSX.jsx("div", { style: { fontSize: 11, marginTop: 5, overflowWrap: "anywhere" }, children: restartErrorDetail }), SP_JSX.jsx("div", { style: { marginTop: 8 }, children: SP_JSX.jsx(CompactButton, { disabled: busy || !!progress?.running, onClick: () => void retrySteamRestart(), children: t(language, "retryRestart") }) })] }) }), SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx("div", { style: small, children: updateMode === "automatic"
-                                ? t(language, "autoRestart") : t(language, "askDescription") }) }), errors.length > 2 && SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(CompactButton, { onClick: () => setShowErrors(!showErrors), children: showErrors ? t(language, "hideErrors") : t(language, "allErrors", { count: errors.length }) }) }), (showErrors ? errors : errors.slice(0, 2)).map((error, index) => SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx("div", { style: { fontSize: "0.85em", color: "#ffaaaa", overflowWrap: "anywhere" }, children: error }) }, index))] }), SP_JSX.jsxs(DFL.PanelSection, { children: [SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(CompactButton, { disabled: checking || restarting || pendingUpdates.length > 0, onClick: () => setShowGithubSearch(true), children: [SP_JSX.jsx(FaSearch, {}), " ", t(language, "githubSearchTitle")] }) }), SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(CompactButton, { disabled: checking || restarting || pendingUpdates.length > 0, onClick: () => setShowCatalog(true), children: [SP_JSX.jsx(FaSearch, {}), " ", t(language, "browsePlugins")] }) })] }), SP_JSX.jsxs(DFL.PanelSection, { title: t(language, "installedPlugins", { count: installed.length }), children: [SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(CompactButton, { onClick: () => setShowInstalled(value => !value), children: [SP_JSX.jsx(FaChevronDown, {}), " ", showInstalled ? t(language, "closeList") : t(language, "showList")] }) }), showInstalled && installed.map(plugin => {
+                                ? t(language, "autoRestart") : t(language, "askDescription") }) }), errors.length > 2 && SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(CompactButton, { onClick: () => setShowErrors(!showErrors), children: showErrors ? t(language, "hideErrors") : t(language, "allErrors", { count: errors.length }) }) }), (showErrors ? errors : errors.slice(0, 2)).map((error, index) => SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx("div", { style: { fontSize: "0.85em", color: "#ffaaaa", overflowWrap: "anywhere" }, children: error }) }, index))] }), SP_JSX.jsxs(DFL.PanelSection, { children: [SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(CompactButton, { disabled: checking || restarting || pendingUpdates.length > 0, onClick: () => setShowGithubSearch(true), children: [SP_JSX.jsx(FaSearch, {}), " ", t(language, "githubSearchTitle")] }) }), SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(CompactButton, { disabled: checking || restarting || pendingUpdates.length > 0, onClick: () => setShowCatalog(true), children: [SP_JSX.jsx(FaSearch, {}), " ", t(language, "browsePlugins")] }) })] }), SP_JSX.jsx(HubPanel, { language: language, repos: repos, installed: installed, refresh: () => refreshRepos(true), blocked: !backendVersion || busy || checking || restarting || pendingUpdates.length > 0 }), SP_JSX.jsxs(DFL.PanelSection, { title: t(language, "installedPlugins", { count: installed.length }), children: [SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(CompactButton, { onClick: () => setShowInstalled(value => !value), children: [SP_JSX.jsx(FaChevronDown, {}), " ", showInstalled ? t(language, "closeList") : t(language, "showList")] }) }), showInstalled && installed.map(plugin => {
                         const repo = Object.keys(matches).find(item => matches[item]?.folder === plugin.folder) || plugin.repo || "";
                         return SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: plugin.name, description: `v${plugin.version} · ${repo || t(language, "unknownRepository")}`, padding: "compact", bottomSeparator: "standard", childrenLayout: "below", icon: SP_JSX.jsx(FaGithub, {}), children: SP_JSX.jsx("div", { style: { marginTop: 7 }, children: SP_JSX.jsx(CompactButton, { disabled: checking || busy || pendingUpdates.length > 0, onClick: () => repo ? setSelectedRepo(repo) : setShowGithubSearch(true), children: repo ? t(language, "otherVersions") : t(language, "githubSearchTitle") }) }) }) }, plugin.folder);
                     })] }), SP_JSX.jsxs(DFL.PanelSection, { title: t(language, "repositories", { count: repos.length }), children: [importFile && SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Field, { label: t(language, "importTitle"), description: t(language, "importDescription", { file: importFile }), padding: "compact", icon: SP_JSX.jsx(FaDownload, {}), childrenLayout: "below", children: SP_JSX.jsx("div", { style: { marginTop: 6 }, children: SP_JSX.jsx(CompactButton, { disabled: checking || busy || pendingUpdates.length > 0, onClick: () => void mutate(() => withTimeout(importReposFile(), t(language, "timeout"), 10000)), children: t(language, "importButton") }) }) }) }), repos.length > 0 && SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx("div", { style: { ...spaced, flexWrap: "wrap" }, children: SP_JSX.jsxs(CompactButton, { onClick: () => setShowRepos(!showRepos), children: [SP_JSX.jsx(FaChevronDown, {}), " ", showRepos ? t(language, "closeList") : t(language, "showList")] }) }) }), showRepos && SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(CompactButton, { onClick: () => void refreshRepos(), children: t(language, "refreshInstalled") }) }), showRepos && repos.map(repo => SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(DFL.Field, { label: repo, icon: SP_JSX.jsx(FaGithub, {}), padding: "compact", bottomSeparator: "standard", childrenLayout: "below", description: matches[repo] ? t(language, "installedVersion", {

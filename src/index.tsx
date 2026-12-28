@@ -1,7 +1,8 @@
-import { DialogButton, Field, ModalRoot, PanelSection, PanelSectionRow, TextField,
+import { hubPanel, hubCall, hubLoaded, loaderCall, transferable } from "./bridge";
+import { Navigation, DialogButton, Field, ModalRoot, PanelSection, PanelSectionRow, TextField,
   ToggleField, showModal, staticClasses } from "@decky/ui";
 import { callable, definePlugin, toaster } from "@decky/api";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FaGithub, FaDownload, FaChevronDown, FaCheckCircle, FaGlobe,
   FaClock, FaExclamationTriangle, FaCircleNotch, FaMinusCircle, FaSearch } from "react-icons/fa";
 import { systemLanguage, t, type Language, type MessageKey } from "./i18n";
@@ -561,6 +562,100 @@ function ReleaseBrowser({ repo, language, onClose, onStarted, onReposChanged }: 
   </div>;
 }
 
+const hubRelease = callable<[], {url: string; version: string; digest: string}>("hub_release");
+const hubLabels = {
+  de: ["Entdecken", "Suche", "Updates", "Installiert", "Einstellungen", "Repositories", "DeckyHub installieren", "In Decky aktivieren", "Meine Repos kopieren", "Eigene Hub-Repos anzeigen", "Hinzugefügt", "Keine neuen Repos", "Installation in Decky bestätigen", "Neu prüfen"],
+  en: ["Discover", "Search", "Updates", "Installed", "Settings", "Repositories", "Install DeckyHub", "Enable in Decky", "Copy my repos", "List custom Hub repos", "Added", "No new repos", "Confirm installation in Decky", "Check again"],
+  es: ["Descubrir", "Buscar", "Actualizaciones", "Instalados", "Ajustes", "Repositorios", "Instalar DeckyHub", "Activar en Decky", "Copiar mis repos", "Ver repos propios del Hub", "Añadidos", "Sin repos nuevos", "Confirma en Decky", "Comprobar"],
+  fr: ["Découvrir", "Recherche", "Mises à jour", "Installés", "Paramètres", "Dépôts", "Installer DeckyHub", "Activer dans Decky", "Copier mes dépôts", "Dépôts personnels du Hub", "Ajoutés", "Aucun nouveau dépôt", "Confirmer dans Decky", "Vérifier"],
+  ru: ["Каталог", "Поиск", "Обновления", "Установлено", "Настройки", "Репозитории", "Установить DeckyHub", "Включить в Decky", "Копировать мои репозитории", "Мои репозитории Hub", "Добавлено", "Нет новых репозиториев", "Подтвердите в Decky", "Проверить"]
+};
+const hubPages = ["discover", "search", "updates", "installed", "settings", "repositories"];
+
+class HubBoundary extends Component<{ children: ReactNode }, {failed: boolean}> {
+  state = {failed: false};
+  static getDerivedStateFromError() { return {failed: true}; }
+  render() { return this.state.failed ? <div>DeckyHub ⚠</div> : this.props.children; }
+}
+
+function HubPanel({language, installed, repos, blocked, refresh}: {
+  language: Language; installed: Installed[]; repos: string[]; blocked: boolean; refresh: () => Promise<void>;
+}) {
+  const labels = hubLabels[language];
+  const [working, setWorking] = useState(false);
+  const [message, setMessage] = useState("");
+  const [custom, setCustom] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState(false);
+  const [ready, setReady] = useState(hubLoaded);
+  const found = installed.find(item => item.name === "DeckyHub");
+  useEffect(() => {
+    const poll = window.setInterval(() => setReady(hubLoaded()), 2500);
+    return () => window.clearInterval(poll);
+  }, []);
+  const run = async (action: () => Promise<string>) => {
+    if (working || blocked) return;
+    setWorking(true);
+    setMessage("…");
+    try { setMessage(await action()); }
+    catch (error) { setMessage(String(error)); }
+    finally { setWorking(false); }
+  };
+  const button = (label: string, action: () => Promise<string>) =>
+    <PanelSectionRow key={label}><CompactButton disabled={working || blocked}
+      onClick={() => void run(action)}>{label}</CompactButton></PanelSectionRow>;
+  const navigate = async (path: string) => {
+    Navigation.Navigate(path);
+    Navigation.CloseSideMenus();
+    return "";
+  };
+  const timeout = t(language, "timeout");
+  return <PanelSection title={"DeckyHub" + (found ? " · v" + found.version : "")}>
+    {ready ? <>
+      {hubPanel() && button((expanded ? "− " : "+ ") + "DeckyHub · Quick Access", async () => {
+        setExpanded(!expanded);
+        return "";
+      })}
+      {expanded && <HubBoundary>{hubPanel()}</HubBoundary>}
+      {hubPages.map((page, i) => button(labels[i], () => navigate("/deckyhub/" + page)))}
+      {repos.length > 0 && button(labels[8], async () => {
+        let added = 0;
+        const items = transferable(repos, []);
+        for (const [i, repo] of items.entries()) {
+          setMessage((i + 1) + "/" + items.length + " · " + repo);
+          const result = await withTimeout(hubCall<{added: boolean}>("add_custom_repo", repo), timeout);
+          if (result.added) added++;
+        }
+        return labels[10] + " · " + added;
+      })}
+      {button(labels[9], async () => {
+        const {apps} = await withTimeout(hubCall<{apps: {id: string; repo: string}[]}>("get_apps"), timeout);
+        const items = transferable(apps.filter(app => app.id?.startsWith("custom-")).map(app => app.repo), repos);
+        setCustom(items);
+        return items.length ? "" : labels[11];
+      })}
+      {custom.filter(repo => !repos.some(r => r.toLowerCase() === repo.toLowerCase())).map(repo =>
+        button("+ " + repo + " → Updater", async () => {
+          const result = await withTimeout(setCatalogRepo(repo, true), timeout);
+          if (!result.success) throw new Error(result.error);
+          await refresh();
+          return labels[10] + " · " + repo;
+        }))}
+    </> : <>
+      <PanelSectionRow><div style={small}>mazillka/deckyhub-plugin</div></PanelSectionRow>
+      {found ? button(labels[7], () => navigate("/decky/settings/plugins")) :
+        button(labels[6], async () => {
+          const release = await withTimeout(hubRelease(), timeout, 50000);
+          if (hubLoaded()) { setReady(true); return ""; }
+          await withTimeout(loaderCall("utilities/install_plugin", release.url, "DeckyHub",
+            release.version, release.digest, 0), timeout);
+          return labels[12];
+        })}
+      {button(labels[13], async () => { await refresh(); setReady(hubLoaded()); return ""; })}
+    </>}
+    {message && <PanelSectionRow><div style={small}>{message}</div></PanelSectionRow>}
+  </PanelSection>;
+}
+
 function Content() {
   const language = useSystemLanguage();
   const [repos, setRepos] = useState<string[]>([]);
@@ -710,18 +805,11 @@ function Content() {
       setRestarting(true);
       setStatus(t(languageRef.current, "restartSoon"));
       window.setTimeout(() => {
-        const backend = (globalThis as typeof globalThis & {
-          DeckyBackend?: { callable: (route: string) => () => Promise<void> };
-        }).DeckyBackend;
-        if (!backend?.callable) {
-          reportFailure("DeckyBackend.restart_webhelper ist nicht verfügbar.");
-          return;
-        }
         // If the page is still alive after eight seconds, the restart did not
         // take effect. A successful restart destroys this timer with the page.
         const watchdog = window.setTimeout(() => reportFailure("Steam-Oberfläche wurde nicht neu gestartet."), 8000);
         try {
-          void backend.callable("utilities/restart_webhelper")().catch(error => {
+          void loaderCall<void>("utilities/restart_webhelper").catch(error => {
             window.clearTimeout(watchdog);
             reportFailure(error);
           });
@@ -987,6 +1075,9 @@ function Content() {
         <FaSearch /> {t(language, "browsePlugins")}
       </CompactButton></PanelSectionRow>
     </PanelSection>
+
+    <HubPanel language={language} repos={repos} installed={installed} refresh={() => refreshRepos(true)}
+      blocked={!backendVersion || busy || checking || restarting || pendingUpdates.length > 0} />
 
     <PanelSection title={t(language, "installedPlugins", { count: installed.length })}>
       <PanelSectionRow><CompactButton onClick={() => setShowInstalled(value => !value)}>

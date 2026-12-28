@@ -2,7 +2,7 @@
   "name": "Github Plugin Updater",
   "author": "Fabian Petrusky",
   "flags": ["root"],
-  "api_version": 1,
+  "api_version": 2,
   "publish": {
     "tags": [
       "utility",

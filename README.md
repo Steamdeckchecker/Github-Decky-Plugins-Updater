@@ -6,6 +6,16 @@
 
 **Sprache:** [Deutsch](README.md) · [English](README_EN.md)
 
+## Decky Loader 4 und DeckyHub · 2.0.0-beta.1
+
+Installiere die Beta-ZIP über Deckys Entwickleroptionen. Ein bestehender Updater behält seinen Namen und sein Einstellungsverzeichnis. Die Beta wurde lokal mit simulierten Schnittstellen geprüft. Der Test im Gaming Mode steht noch aus.
+
+Öffne im Updater **DeckyHub → DeckyHub installieren** und bestätige in Decky. Der Updater fragt die aktuelle stabile Veröffentlichung von [mazillka/deckyhub-plugin](https://github.com/mazillka/deckyhub-plugin) ab und übergibt die offizielle ZIP samt SHA-256 an Decky. Bei einem GitHub-Limit kannst du die offizielle DeckyHub-ZIP manuell installieren. Eine vorhandene Installation wird weiterverwendet.
+
+DeckyHub läuft als eigenständiges Plugin mit eigenen Einstellungen und Berechtigungen. Die Integration orientiert sich an v3.6.6. **Quick Access** blendet das Originalmenü ein. Über die sechs Direktzugänge erreichst du Katalog, Suche, Updates, installierte Plugins, Einstellungen und Repositories. Scans, Plugin-Pakete, Sicherungen, Verlauf, GitHub-Anmeldung und die optionale Remote-Installation bleiben bei DeckyHub. Änderungen an Deckys internen Schnittstellen können die Einbettung beeinflussen.
+
+**Meine Repos kopieren** ergänzt die Liste in DeckyHub einmalig. **Eigene Hub-Repos anzeigen** bietet eigene, nicht bereits im Hub-Katalog enthaltene Repositories einzeln für den Updater an. Beide Listen bleiben unabhängig. Pins, Ablehnungen und Store-Präferenzen werden nicht übertragen. Bei aktivierter Automatik kann der Updater neu hinzugefügte Plugins selbst installieren. Verwalte automatische Updates je Plugin nur an einer Stelle und vermeide parallele Installationen.
+
 ## Funktionen
 
 - Speichert überwachte Repositories dauerhaft in den Decky-Einstellungen. Beim ersten Start nach dem Upgrade werden Einträge aus älteren Versionen einmalig übernommen.
@@ -26,9 +36,9 @@
 
 ## Installation
 
-1. Die bereitgestellte `github-plugin-updater-v1.9.2.zip` herunterladen und entpacken.
+1. Die aktuelle Installations-ZIP aus den [Releases](https://github.com/Steamdeckchecker/Github-Decky-Plugins-Updater/releases) herunterladen und entpacken.
 2. Den darin enthaltenen Ordner `github-plugin-updater` nach `~/homebrew/plugins/` kopieren. Bei einem Update den bisherigen Ordner ersetzen; keine zweite Installation unter anderem Namen anlegen.
-3. Decky Loader oder das Gerät neu starten. Unter **Einstellungen → Repository-Speicher** sollte **Backend v1.9.2** stehen.
+3. Decky Loader oder das Gerät neu starten. Unter **Einstellungen → Repository-Speicher** sollte die Backend-Version der installierten ZIP stehen.
 
 Ist Decky nach einem Neustart mit einer älteren Updater-Version nicht sichtbar, Decky Loader im Terminal mit `sudo systemctl restart plugin_loader.service` neu starten und danach dieses Update installieren.
 
@@ -66,7 +76,7 @@ Der Explorer ist ein unabhängiger, automatisiert gepflegter GitHub-Katalog und 
 2. Repository, Arbeitsschritt und Fortschritt beobachten. Während GitHub antwortet, kann die Prozentanzeige vorübergehend stehen bleiben; die Laufzeit läuft weiter.
 3. Ergebnisse und mögliche Fehlermeldungen im Plugin anzeigen. Nach erfolgreichen Installationen startet die Steam-Oberfläche kurz neu.
 
-Eine Release-ZIP muss ein gebautes Decky-Plugin mit `plugin.json`, `package.json`, `main.py` und `dist/index.js` enthalten. Ihr Anzeigename darf vom GitHub-Repository abweichen. Version, Archivgröße und Archivpfade werden vor der Installation geprüft. Alte Installationen liegen unter `~/homebrew/data/github-plugin-updater/backups/`; heruntergeladene ZIPs liegen in `~/Downloads`.
+Eine Release-ZIP muss ein gebautes Decky-Plugin mit `plugin.json`, `package.json` und `dist/index.js` enthalten. `main.py` ist nur bei Plugins mit Python-Backend erforderlich. Ihr Anzeigename darf vom GitHub-Repository abweichen. Version, Archivgröße und Archivpfade werden vor der Installation geprüft. Alte Installationen liegen im Decky-Runtime-Verzeichnis unter `backups/`; heruntergeladene ZIPs liegen in `~/Downloads`.
 
 Bei einem GitHub-API-Limit versucht das Plugin die öffentliche Release-Seite. Nach einem Python-SSL-Handshake-Fehler versucht es außerdem System-`curl` mit Zertifikatsprüfung. Tatsächliche Netzwerkprobleme oder verweigerte Downloads können weiterhin Updates verhindern.
 
@@ -86,4 +96,4 @@ Die eigenen Releases müssen als gebaute Plugin-ZIPs in diesem öffentlichen Rep
 
 ## Entwicklung
 
-Mit `pnpm install` und `pnpm run build` im Quellverzeichnis wird `dist/index.js` erzeugt. Die Installations-ZIP muss die gebaute Datei bereits enthalten; auf dem Steam Deck ist Node.js nicht erforderlich.
+Mit `pnpm install`, `pnpm run build` und `python3 scripts/package_release.py` im Quellverzeichnis wird die Installations-ZIP unter `build/` erzeugt. Sie enthält bereits `dist/index.js`; auf dem Steam Deck ist Node.js nicht erforderlich. Die Testbefehle stehen im Changelog.
