@@ -3,7 +3,6 @@ https://github.com/Steamdeckchecker/SDC-Benchmark-
 https://github.com/Steamdeckchecker/TrailerHero-SteamOS-Bazzite-
 https://github.com/Steamdeckchecker/Steam-Deck-Checker-Video-Checker
 https://github.com/Ciphay/Decky-File-Manager
-https://github.com/BrenticusMaximus/ThemeDeck
 https://github.com/Hooandee/panel-de-control
 https://github.com/eugeniosegala/MAKO
 https://github.com/LoZazaMastro/Quick-Settings
@@ -11,8 +10,6 @@ https://github.com/LoZazaMastro/Shortcuts
 https://github.com/Steamdeckchecker/Launch-Curtain-SteamOS-Bazzite
 https://github.com/Steamdeckchecker/Github-Decky-Plugins-Updater
 https://github.com/Steamdeckchecker/Quest-Compendium-Decky
-https://github.com/justinca92/spindeck
-https://github.com/Kaal31/benderthemes
 https://github.com/PeroTuncay/DeckyHelixSRManager
 https://github.com/mazillka/deckyhub-plugin
 https://github.com/Hooandee/decky-colores
