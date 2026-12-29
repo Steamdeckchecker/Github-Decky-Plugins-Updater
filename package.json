@@ -1,6 +1,6 @@
 {
   "name": "github-plugin-updater",
-  "version": "2.0.0-beta.1",
+  "version": "2.0.0-beta.2",
   "description": "Download ZIP releases of followed GitHub Decky plugins.",
   "type": "module",
   "scripts": {
@@ -21,7 +21,6 @@
   "devDependencies": {
     "@decky/rollup": "^1.0.2",
     "@decky/ui": "^5.0.4",
-    "@rollup/rollup-linux-x64-musl": "^4.53.3",
     "@types/react": "19.1.1",
     "@types/react-dom": "19.1.1",
     "@types/react-router": "5.1.20",

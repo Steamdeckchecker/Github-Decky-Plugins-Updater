@@ -6,15 +6,9 @@
 
 **Language:** [Deutsch](README.md) · [English](README_EN.md)
 
-## Decky Loader 4 and DeckyHub · 2.0.0-beta.1
+## Decky Loader 4.0 · 2.0.0-beta.2
 
-Install the beta ZIP from Decky's developer options. Existing settings stay in place. Local checks used mocks. Gaming Mode testing is pending.
-
-In the updater choose **DeckyHub → Install DeckyHub** and confirm in Decky. The installer passes the stable [DeckyHub release](https://github.com/mazillka/deckyhub-plugin/releases/latest) URL and its GitHub SHA-256 to Decky. Install the upstream ZIP manually if rate limited. Existing installations are reused.
-
-DeckyHub runs separately with its own permissions and settings. The integration targets v3.6.6. Quick Access embeds its original panel. Six shortcuts open Discover, Search, Updates, Installed, Settings and Repositories. Scans, packs, backups, history, authentication and optional remote installation remain with DeckyHub. Changes to loader internals can affect embedding.
-
-**Copy my repos** adds missing entries to DeckyHub once. **List custom Hub repos** lets you add individual non-catalog repositories to this updater. Lists stay independent. Pins, declined releases and store preferences do not transfer. Automatic mode can install newly added plugins. Use one automatic update source per plugin and avoid simultaneous installs.
+Automatic startup retries, asynchronous plugin inventory and recovery copies of damaged settings. Gaming Mode tests pending.
 
 ## Features
 

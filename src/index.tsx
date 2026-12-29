@@ -1,8 +1,8 @@
-import { hubPanel, hubCall, hubLoaded, loaderCall, transferable } from "./bridge";
-import { Navigation, DialogButton, Field, ModalRoot, PanelSection, PanelSectionRow, TextField,
+import { loaderCall } from "./bridge";
+import { DialogButton, Field, ModalRoot, PanelSection, PanelSectionRow, TextField,
   ToggleField, showModal, staticClasses } from "@decky/ui";
 import { callable, definePlugin, toaster } from "@decky/api";
-import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { FaGithub, FaDownload, FaChevronDown, FaCheckCircle, FaGlobe,
   FaClock, FaExclamationTriangle, FaCircleNotch, FaMinusCircle, FaSearch } from "react-icons/fa";
 import { systemLanguage, t, type Language, type MessageKey } from "./i18n";
@@ -105,7 +105,7 @@ function useSystemLanguage(): Language {
         return;
       }
       try {
-        void SteamClient.Settings.GetCurrentLanguage().then(value => {
+        void Promise.resolve(SteamClient.Settings.GetCurrentLanguage()).then(value => {
           if (active && current === request) setLanguage(systemLanguage(value));
         }).catch(() => {
           if (active && current === request) setLanguage("en");
@@ -562,100 +562,6 @@ function ReleaseBrowser({ repo, language, onClose, onStarted, onReposChanged }: 
   </div>;
 }
 
-const hubRelease = callable<[], {url: string; version: string; digest: string}>("hub_release");
-const hubLabels = {
-  de: ["Entdecken", "Suche", "Updates", "Installiert", "Einstellungen", "Repositories", "DeckyHub installieren", "In Decky aktivieren", "Meine Repos kopieren", "Eigene Hub-Repos anzeigen", "Hinzugefügt", "Keine neuen Repos", "Installation in Decky bestätigen", "Neu prüfen"],
-  en: ["Discover", "Search", "Updates", "Installed", "Settings", "Repositories", "Install DeckyHub", "Enable in Decky", "Copy my repos", "List custom Hub repos", "Added", "No new repos", "Confirm installation in Decky", "Check again"],
-  es: ["Descubrir", "Buscar", "Actualizaciones", "Instalados", "Ajustes", "Repositorios", "Instalar DeckyHub", "Activar en Decky", "Copiar mis repos", "Ver repos propios del Hub", "Añadidos", "Sin repos nuevos", "Confirma en Decky", "Comprobar"],
-  fr: ["Découvrir", "Recherche", "Mises à jour", "Installés", "Paramètres", "Dépôts", "Installer DeckyHub", "Activer dans Decky", "Copier mes dépôts", "Dépôts personnels du Hub", "Ajoutés", "Aucun nouveau dépôt", "Confirmer dans Decky", "Vérifier"],
-  ru: ["Каталог", "Поиск", "Обновления", "Установлено", "Настройки", "Репозитории", "Установить DeckyHub", "Включить в Decky", "Копировать мои репозитории", "Мои репозитории Hub", "Добавлено", "Нет новых репозиториев", "Подтвердите в Decky", "Проверить"]
-};
-const hubPages = ["discover", "search", "updates", "installed", "settings", "repositories"];
-
-class HubBoundary extends Component<{ children: ReactNode }, {failed: boolean}> {
-  state = {failed: false};
-  static getDerivedStateFromError() { return {failed: true}; }
-  render() { return this.state.failed ? <div>DeckyHub ⚠</div> : this.props.children; }
-}
-
-function HubPanel({language, installed, repos, blocked, refresh}: {
-  language: Language; installed: Installed[]; repos: string[]; blocked: boolean; refresh: () => Promise<void>;
-}) {
-  const labels = hubLabels[language];
-  const [working, setWorking] = useState(false);
-  const [message, setMessage] = useState("");
-  const [custom, setCustom] = useState<string[]>([]);
-  const [expanded, setExpanded] = useState(false);
-  const [ready, setReady] = useState(hubLoaded);
-  const found = installed.find(item => item.name === "DeckyHub");
-  useEffect(() => {
-    const poll = window.setInterval(() => setReady(hubLoaded()), 2500);
-    return () => window.clearInterval(poll);
-  }, []);
-  const run = async (action: () => Promise<string>) => {
-    if (working || blocked) return;
-    setWorking(true);
-    setMessage("…");
-    try { setMessage(await action()); }
-    catch (error) { setMessage(String(error)); }
-    finally { setWorking(false); }
-  };
-  const button = (label: string, action: () => Promise<string>) =>
-    <PanelSectionRow key={label}><CompactButton disabled={working || blocked}
-      onClick={() => void run(action)}>{label}</CompactButton></PanelSectionRow>;
-  const navigate = async (path: string) => {
-    Navigation.Navigate(path);
-    Navigation.CloseSideMenus();
-    return "";
-  };
-  const timeout = t(language, "timeout");
-  return <PanelSection title={"DeckyHub" + (found ? " · v" + found.version : "")}>
-    {ready ? <>
-      {hubPanel() && button((expanded ? "− " : "+ ") + "DeckyHub · Quick Access", async () => {
-        setExpanded(!expanded);
-        return "";
-      })}
-      {expanded && <HubBoundary>{hubPanel()}</HubBoundary>}
-      {hubPages.map((page, i) => button(labels[i], () => navigate("/deckyhub/" + page)))}
-      {repos.length > 0 && button(labels[8], async () => {
-        let added = 0;
-        const items = transferable(repos, []);
-        for (const [i, repo] of items.entries()) {
-          setMessage((i + 1) + "/" + items.length + " · " + repo);
-          const result = await withTimeout(hubCall<{added: boolean}>("add_custom_repo", repo), timeout);
-          if (result.added) added++;
-        }
-        return labels[10] + " · " + added;
-      })}
-      {button(labels[9], async () => {
-        const {apps} = await withTimeout(hubCall<{apps: {id: string; repo: string}[]}>("get_apps"), timeout);
-        const items = transferable(apps.filter(app => app.id?.startsWith("custom-")).map(app => app.repo), repos);
-        setCustom(items);
-        return items.length ? "" : labels[11];
-      })}
-      {custom.filter(repo => !repos.some(r => r.toLowerCase() === repo.toLowerCase())).map(repo =>
-        button("+ " + repo + " → Updater", async () => {
-          const result = await withTimeout(setCatalogRepo(repo, true), timeout);
-          if (!result.success) throw new Error(result.error);
-          await refresh();
-          return labels[10] + " · " + repo;
-        }))}
-    </> : <>
-      <PanelSectionRow><div style={small}>mazillka/deckyhub-plugin</div></PanelSectionRow>
-      {found ? button(labels[7], () => navigate("/decky/settings/plugins")) :
-        button(labels[6], async () => {
-          const release = await withTimeout(hubRelease(), timeout, 50000);
-          if (hubLoaded()) { setReady(true); return ""; }
-          await withTimeout(loaderCall("utilities/install_plugin", release.url, "DeckyHub",
-            release.version, release.digest, 0), timeout);
-          return labels[12];
-        })}
-      {button(labels[13], async () => { await refresh(); setReady(hubLoaded()); return ""; })}
-    </>}
-    {message && <PanelSectionRow><div style={small}>{message}</div></PanelSectionRow>}
-  </PanelSection>;
-}
-
 function Content() {
   const language = useSystemLanguage();
   const [repos, setRepos] = useState<string[]>([]);
@@ -703,9 +609,20 @@ function Content() {
   const showError = (error: unknown) => toaster.toast({ title: t(language, "error"),
     body: backendMessage(language, error instanceof Error ? error.message : String(error)) });
 
+  // Only the most recent request may publish an inventory snapshot.
+  const inventorySeq = useRef(0);
+  const inventoryBusy = useRef(false);
+  const retryAt = useRef(0);
+  const failures = useRef(0);
   const refreshRepos = async (silent = false) => {
+    const seq = ++inventorySeq.current;
+    inventoryBusy.current = true;
+    retryAt.current = 0;
     try {
       const repoState = await withTimeout(getRepos(), t(language, "timeout"));
+      if (seq !== inventorySeq.current) return;
+      failures.current = 0;
+      retryAt.current = 0;
       setBackendVersion(repoState.backend_version || "");
       setRepos(repoState.repos);
       setImportFile(repoState.import_file || "");
@@ -718,18 +635,29 @@ function Content() {
       setRestartPending(repoState.restart_pending === true);
       setRestartError(repoState.restart_error || "");
       setRestartErrorDetail(repoState.restart_error_detail || "");
-    } catch (error) { if (!silent) { setBackendVersion(""); showError(error); } }
+    } catch (error) {
+      if (seq !== inventorySeq.current) return;
+      retryAt.current = Date.now() + Math.min(30000, 1000 * 2 ** Math.min(failures.current++, 5));
+      if (!silent || failures.current === 3) {
+        setBackendVersion("");
+        showError(error);
+      }
+    } finally {
+      if (seq === inventorySeq.current) inventoryBusy.current = false;
+    }
   };
 
   useEffect(() => {
-    void refreshRepos();
+    void refreshRepos(true);
     let active = true;
     const update = () => {
+      if (!inventoryBusy.current && retryAt.current && Date.now() >= retryAt.current) void refreshRepos(true);
       if (pollInFlight.current) return;
       pollInFlight.current = true;
-      void withTimeout(getCheckStatus(), t(languageRef.current, "timeout")).then(result => {
+      void withTimeout(Promise.resolve().then(() => getCheckStatus()), t(languageRef.current, "timeout")).then(result => {
       if (active) {
         setProgress(result);
+        if (result.running) setNow(Date.now());
         setRestartPending(result.restart_pending === true);
         setRestartError(result.restart_error || "");
         setRestartErrorDetail(result.restart_error_detail || "");
@@ -761,25 +689,28 @@ function Content() {
           void refreshRepos(true);
         }
       }
-    }).catch(() => { /* Backend may restart after an installation. */ }).finally(() => {
+    }).catch(() => {
+      if (active && !retryAt.current) retryAt.current = Date.now() + 2000;
+    }).finally(() => {
       pollInFlight.current = false;
     });
     };
     update();
     const poll = window.setInterval(update, 1000);
-    const clock = window.setInterval(() => setNow(Date.now()), 1000);
+
     return () => { active = false;
+      inventorySeq.current++;
       if (approvalModal.current) {
         approvalSession.blocked = true;
         saveApprovalSession();
         approvalModal.current.Close();
         approvalModal.current = null;
       }
-      window.clearInterval(poll); window.clearInterval(clock); };
+      window.clearInterval(poll); };
   }, []);
 
   useEffect(() => {
-    if (!restartPending || restartError || pendingUpdates.length || progress?.running || busy
+    if (!backendVersion || !progress || !restartPending || restartError || pendingUpdates.length || progress?.running || busy
         || restartRequested.current) return;
     restartRequested.current = true;
     const reportFailure = (reason: unknown) => {
@@ -824,7 +755,7 @@ function Content() {
       setRestartError("restartLaunchFailed");
       setRestartErrorDetail(error instanceof Error ? error.message : String(error));
     });
-  }, [restartPending, restartError, pendingUpdates.length, progress?.running, busy]);
+  }, [backendVersion, restartPending, restartError, pendingUpdates.length, progress?.running, busy]);
 
   const mutate = async (action: () => Promise<Mutation>) => {
     setBusy(true);
@@ -954,7 +885,7 @@ function Content() {
     }
   }, [showCatalog, showGithubSearch, selectedRepo, updateMode, pendingUpdates, progress?.running, busy, promptBlocked, popupAttempt, language]);
 
-  const checking = busy || !!progress?.running;
+  const checking = !backendVersion || busy || !!progress?.running;
   const elapsed = progress?.running && progress.started ? Math.max(0, Math.floor(now / 1000 - progress.started)) : 0;
   const transferred = progress?.bytes_done ? ` · ${(progress.bytes_done / 1048576).toFixed(1)}${progress.bytes_total
     ? ` / ${(progress.bytes_total / 1048576).toFixed(1)}` : ""} MiB` : "";
@@ -1075,9 +1006,6 @@ function Content() {
         <FaSearch /> {t(language, "browsePlugins")}
       </CompactButton></PanelSectionRow>
     </PanelSection>
-
-    <HubPanel language={language} repos={repos} installed={installed} refresh={() => refreshRepos(true)}
-      blocked={!backendVersion || busy || checking || restarting || pendingUpdates.length > 0} />
 
     <PanelSection title={t(language, "installedPlugins", { count: installed.length })}>
       <PanelSectionRow><CompactButton onClick={() => setShowInstalled(value => !value)}>

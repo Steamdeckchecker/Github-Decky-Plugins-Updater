@@ -6,15 +6,9 @@
 
 **Sprache:** [Deutsch](README.md) · [English](README_EN.md)
 
-## Decky Loader 4 und DeckyHub · 2.0.0-beta.1
+## Decky Loader 4.0 · 2.0.0-beta.2
 
-Installiere die Beta-ZIP über Deckys Entwickleroptionen. Ein bestehender Updater behält seinen Namen und sein Einstellungsverzeichnis. Die Beta wurde lokal mit simulierten Schnittstellen geprüft. Der Test im Gaming Mode steht noch aus.
-
-Öffne im Updater **DeckyHub → DeckyHub installieren** und bestätige in Decky. Der Updater fragt die aktuelle stabile Veröffentlichung von [mazillka/deckyhub-plugin](https://github.com/mazillka/deckyhub-plugin) ab und übergibt die offizielle ZIP samt SHA-256 an Decky. Bei einem GitHub-Limit kannst du die offizielle DeckyHub-ZIP manuell installieren. Eine vorhandene Installation wird weiterverwendet.
-
-DeckyHub läuft als eigenständiges Plugin mit eigenen Einstellungen und Berechtigungen. Die Integration orientiert sich an v3.6.6. **Quick Access** blendet das Originalmenü ein. Über die sechs Direktzugänge erreichst du Katalog, Suche, Updates, installierte Plugins, Einstellungen und Repositories. Scans, Plugin-Pakete, Sicherungen, Verlauf, GitHub-Anmeldung und die optionale Remote-Installation bleiben bei DeckyHub. Änderungen an Deckys internen Schnittstellen können die Einbettung beeinflussen.
-
-**Meine Repos kopieren** ergänzt die Liste in DeckyHub einmalig. **Eigene Hub-Repos anzeigen** bietet eigene, nicht bereits im Hub-Katalog enthaltene Repositories einzeln für den Updater an. Beide Listen bleiben unabhängig. Pins, Ablehnungen und Store-Präferenzen werden nicht übertragen. Bei aktivierter Automatik kann der Updater neu hinzugefügte Plugins selbst installieren. Verwalte automatische Updates je Plugin nur an einer Stelle und vermeide parallele Installationen.
+Automatische Wiederverbindung nach Startproblemen, asynchrone Plugin-Erkennung und Sicherung beschädigter Einstellungen. Tests im Gaming Mode stehen aus.
 
 ## Funktionen
 

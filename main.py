@@ -26,7 +26,7 @@ MAX_DOWNLOAD = 250 * 1024 * 1024
 MAX_UNPACKED = 350 * 1024 * 1024
 MAX_CATALOG = 8 * 1024 * 1024
 CATALOG_URL = "https://safetzahirovic.github.io/decky-plugins-explorer/data/plugins.json"
-HEADERS = {"User-Agent": "GithubPluginUpdater/2.0.0-beta.1", "Accept": "application/vnd.github+json"}
+HEADERS = {"User-Agent": "GithubPluginUpdater/2.0.0-beta.2", "Accept": "application/vnd.github+json"}
 CA_FILES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem", "/etc/pki/tls/certs/ca-bundle.crt")
 SELF_REPO = "Steamdeckchecker/Github-Decky-Plugins-Updater"
 SELF_REPOS = frozenset({
@@ -380,13 +380,25 @@ class Plugin:
             last_check = saved.get("last_check", {})
             if isinstance(last_check, dict) and isinstance(last_check.get("rows"), list):
                 self.settings["last_check"] = last_check
-                self.check_progress["rows"] = last_check["rows"][:100]
+                self.check_progress["rows"] = [row for row in last_check["rows"][:100]
+                    if isinstance(row, dict) and isinstance(row.get("repo"), str)
+                    and isinstance(row.get("state"), str)]
                 self.check_progress["completed_at"] = last_check.get("completed_at", 0)
-                if isinstance(last_check.get("result"), dict):
-                    self.check_progress["result"] = last_check["result"]
-        except (OSError, ValueError, TypeError) as exc:
-            LOG.info("Starting with empty settings: %s", exc)
-        LOG.info("Github Plugin Updater 2.0.0-beta.1 bereit; %s Repositories geladen", len(self.settings["repos"]))
+                result = last_check.get("result")
+                if isinstance(result, dict) and isinstance(result.get("errors"), list):
+                    self.check_progress["result"] = {**result, "errors": [
+                        item for item in result["errors"] if isinstance(item, dict)
+                        and isinstance(item.get("error"), str)]}
+        except FileNotFoundError:
+            pass
+        except (ValueError, TypeError) as exc:
+            # Preserve the original before any migration or write on startup.
+            backup = self.settings_path.with_name(f"settings-invalid-{time.time_ns()}.json")
+            shutil.copyfile(self.settings_path, backup)
+            LOG.warning("Settings preserved at %s: %s", backup, exc)
+            self.settings["update_mode"] = "ask"
+            self.settings["repo_storage_version"] = 1
+        LOG.info("Github Plugin Updater 2.0.0-beta.2 bereit; %s Repositories geladen", len(self.settings["repos"]))
         try:
             self._migrate_legacy_repos()
         except (OSError, UnicodeError, ValueError):
@@ -421,30 +433,14 @@ class Plugin:
         self.task = asyncio.create_task(self._daily_scheduler())
 
     async def _unload(self):
-        for task in (self.github_search_task, self.release_task):
-            if task and not task.done():
-                task.cancel()
-                try:
-                    await task
-                except asyncio.CancelledError:
-                    pass
-        if self.catalog_task and not self.catalog_task.done():
-            self.catalog_task.cancel()
-            try:
-                await self.catalog_task
-            except asyncio.CancelledError:
-                pass
-        if self.background_check and not self.background_check.done():
-            self.background_check.cancel()
-            try:
-                await self.background_check
-            except asyncio.CancelledError:
-                pass
-        self.task.cancel()
-        try:
-            await self.task
-        except asyncio.CancelledError:
-            pass
+        # A reload can interrupt startup before the scheduler exists.
+        tasks = [getattr(self, name, None) for name in (
+            "task", "github_search_task", "release_task", "catalog_task", "background_check")]
+        tasks = [task for task in tasks if task and task is not asyncio.current_task()]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     def _save(self):
         fd, name = tempfile.mkstemp(prefix="settings-", dir=self.settings_path.parent)
@@ -521,33 +517,14 @@ class Plugin:
                     "previous_version": installed["version"]}
                 self._save()
 
-    async def hub_release(self):
-        """Only offer the official, hashed stable asset to Decky's own installer."""
-        if any(item["name"] == "DeckyHub" for item in await asyncio.to_thread(self._installed_plugins)):
-            raise ValueError("DeckyHub already installed")
-        repo = "mazillka/deckyhub-plugin"
-        data = await asyncio.to_thread(_github_json, f"https://api.github.com/repos/{repo}/releases/latest")
-        tag = data.get("tag_name", "")
-        if data.get("draft") or data.get("prerelease") or not re.fullmatch(r"v?[0-9]+[.][0-9]+[.][0-9]+", tag):
-            raise ValueError("No stable DeckyHub release")
-        for asset in data.get("assets", []):
-            name = asset.get("name")
-            if name not in (f"DeckyHub-{tag}.zip", "DeckyHub.zip"):
-                continue
-            url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
-            digest = asset.get("digest") or ""
-            if asset.get("browser_download_url") == url and re.fullmatch("sha256:[a-f0-9]{64}", digest):
-                return {"version": tag.lstrip("v"), "url": url, "digest": digest[7:]}
-        raise ValueError("No DeckyHub ZIP with SHA-256 found")
-
     async def get_repos(self):
-        installed = self._installed_plugins()
-        resolved = {repo: self._match_installed(repo, installed) for repo in self.settings["repos"]}
+        installed = await asyncio.to_thread(self._installed_plugins)
         try:
             import_path = await asyncio.wait_for(asyncio.to_thread(repos_file), timeout=3)
         except (asyncio.TimeoutError, OSError):
             import_path = None
-        return {"backend_version": "2.0.0-beta.1", "repos": list(self.settings["repos"]), "installed": installed,
+        resolved = {repo: self._match_installed(repo, installed) for repo in self.settings["repos"]}
+        return {"backend_version": "2.0.0-beta.2", "repos": list(self.settings["repos"]), "installed": installed,
                 "import_file": str(import_path) if import_path else None,
                 "pinned_versions": dict(self.settings["pinned_versions"]),
                 "update_mode": self.settings["update_mode"],
@@ -753,7 +730,12 @@ class Plugin:
             self.release_status = {**self.release_status, "running": False, "error": str(exc)[:300]}
 
     async def get_release_status(self):
-        matched, _ = self._match_installed(self.release_status["repo"], self._installed_plugins()) if self.release_status["repo"] else (None, None)
+        status = self.release_status
+        matched = None
+        if status["repo"] and not status["running"]:
+            inventory = await asyncio.to_thread(self._installed_plugins)
+            if status is self.release_status:
+                matched, _ = self._match_installed(status["repo"], inventory)
         return {**self.release_status, "tracked": list(self.settings["repos"]),
                 "installed_version": matched["version"] if matched else "",
                 "pinned_versions": dict(self.settings["pinned_versions"])}
@@ -905,6 +887,7 @@ class Plugin:
         return repos + [SELF_REPO]
 
     async def set_plugin_mapping(self, repo_path, folder):
+        inventory = await asyncio.to_thread(self._installed_plugins) if folder else []
         async with self.lock:
             if repo_path not in self.settings["repos"]:
                 return {"success": False, "error": "Repository nicht gefunden."}
@@ -912,7 +895,7 @@ class Plugin:
                 return {"success": False, "error": "Updater-Repository kann nur dem Updater selbst zugeordnet werden."}
             if folder == "github-plugin-updater" and not is_self_repo(repo_path):
                 return {"success": False, "error": "Das Updater-Plugin darf nur über sein eigenes Repository aktualisiert werden."}
-            if folder and folder not in {p["folder"] for p in self._installed_plugins()}:
+            if folder and folder not in {p["folder"] for p in inventory}:
                 return {"success": False, "error": "Dieses Decky-Plugin ist nicht installiert."}
             if folder:
                 self.settings["repo_plugin_map"][repo_path] = folder
@@ -1180,6 +1163,8 @@ class Plugin:
                     raise ValueError("Installiertes Plugin ist diesem Repository nicht eindeutig zugeordnet.")
                 if any(item["folder"] != folder for item in name_matches):
                     raise ValueError("Der neue Plugin-Name wird bereits von einer anderen Installation verwendet.")
+            if installed_plugin and (not allow_older or is_self_repo(repo)) and not version_key(installed_plugin["version"]):
+                raise ValueError("Installierte Version fehlt oder ist nicht vergleichbar.")
             if installed_plugin and not allow_older and version_key(version) <= version_key(installed_plugin["version"]):
                 raise AlreadyCurrent(folder, installed_plugin["version"])
             if (is_self_repo(repo) and installed_plugin
@@ -1245,13 +1230,18 @@ class Plugin:
         if self.check_lock.locked() or not self._schedule_restart_if_ready():
             return {"success": False, "error": "Neustart ist nicht bereit oder läuft bereits."}
         async with self.lock:
-            if not self._schedule_restart_if_ready():
+            if self.check_lock.locked() or not self._schedule_restart_if_ready():
                 return {"success": False, "error": "Neustart ist nicht bereit oder läuft bereits."}
             # Persist the completed install *before* invoking the core loader
             # utility. That call may tear down the frontend immediately.
+            previous = self.settings.copy()
             self.settings.update(restart_pending=False, restart_dispatched=False,
                                  restart_token="", restart_error="", restart_error_detail="")
-            self._save()
+            try:
+                self._save()
+            except OSError:
+                self.settings.update(previous)
+                raise
         LOG.info("Alle Freigaben abgeschlossen; Steam-UI-Neustart an Decky übergeben")
         return {"success": True}
 
@@ -1306,7 +1296,7 @@ class Plugin:
                               and item["asset_url"] == choice["asset_url"]), None)
                 if not asset:
                     raise ValueError("GitHub-Release hat sich geändert. Bitte Versionen neu laden.")
-                plugin, reason = self._match_installed(repo, self._installed_plugins())
+                plugin, reason = self._match_installed(repo, await asyncio.to_thread(self._installed_plugins))
                 if reason:
                     raise ValueError(reason)
                 selected_version = version_key(asset["asset_name"]) or version_key(tag)
@@ -1382,7 +1372,7 @@ class Plugin:
                            phase="Repository-Liste laden", operation="scan", bytes_done=0, bytes_total=0,
                            started=time.time(), completed_at=0, rows=[], result=None)
             try:
-                installed = self._installed_plugins()
+                installed = await asyncio.to_thread(self._installed_plugins)
                 repos = self._scan_repos(self_only)
                 total = len(repos)
                 mode = self.settings["update_mode"]
@@ -1545,7 +1535,7 @@ class Plugin:
                 return {"success": False, "error": "Keine ausstehende Freigabe für dieses Repository."}
             if repo not in self.settings["repos"]:
                 return {"success": False, "error": "Repository wird nicht mehr überwacht."}
-            installed = self._installed_plugins()
+            installed = await asyncio.to_thread(self._installed_plugins)
             plugin, reason = self._match_installed(repo, installed)
             if reason:
                 return {"success": False, "error": reason}
@@ -1561,7 +1551,8 @@ class Plugin:
                     return {"success": False, "error": "GitHub-Release hat sich geändert. Bitte erneut prüfen."}
                 tag, asset = result
                 newest = version_key(asset["name"]) or version_key(tag)
-                if plugin and (not newest or newest <= version_key(plugin["version"])):
+                current = version_key(plugin["version"]) if plugin else None
+                if plugin and (not newest or not current or newest <= current):
                     self._status_row(repo, "awaiting", version=pending["tag"])
                     return {"success": False, "error": "Keine neuere Plugin-Version mehr vorhanden."}
                 self._progress(phase="ZIP herunterladen")

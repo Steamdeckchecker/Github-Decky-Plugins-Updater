@@ -1,8 +1,8 @@
-# 2.0.0-beta.1
+# 2.0.0-beta.2
 
-- Decky Loader 4, Schnellmenü im separaten Steam-Fenster, DeckyHub als separates Plugin mit eingebettetem Menü, sechs Direktzugängen und optionaler Repo-Übernahme.
-- Decky Loader 4, Steam popup support, companion DeckyHub installation, embedded panel, six routes and opt-in repository transfer.
-- Tests: python3 -m unittest discover -s tests, node --test tests/bridge.mjs (Node 24), pnpm typecheck, pnpm build. Hardware test pending.
+- Eigenständiger Updater für Decky 4.0. Wiederverbindung, Schutz vor veralteten Antworten und asynchrone Plugin-Erkennung. Fehlerhafte Einstellungen werden vor der Wiederherstellung gesichert.
+- Standalone updater for Decky 4.0. Retry startup, ignore stale responses, scan plugins off the event loop and back up malformed settings.
+- Tests: python3 -m unittest discover -s tests, node --test tests/bridge.mjs (Node 24), npm run typecheck, npm run build.
 
 # Version 1.9.3 (in Vorbereitung / in preparation)
 
